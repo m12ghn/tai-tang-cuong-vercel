@@ -23,6 +23,26 @@ module.exports = async (req, res) => {
     return;
   }
 
+  // Chế độ tra tỉnh: /api/search-warehouse?id=2388 -> { region }
+  // Dùng cùng fallback với submit.js (province_name trống -> "Hồ Chí Minh").
+  if (req.query.id) {
+    const id = req.query.id.toString().trim();
+    const { data: w, error: e } = await supabase
+      .from('warehouses')
+      .select('province_name')
+      .eq('warehouse_id', id)
+      .eq('active', true)
+      .maybeSingle();
+    if (e) {
+      res.status(500).json({ error: 'Lỗi tra bưu cục' });
+      return;
+    }
+    const region = !w ? 'Chưa phân loại'
+      : (w.province_name && w.province_name.trim() !== '' ? w.province_name.trim() : 'Hồ Chí Minh');
+    res.status(200).json({ region });
+    return;
+  }
+
   const q = (req.query.q || '').toString().trim();
   if (q.length < 2) {
     res.status(200).json([]);

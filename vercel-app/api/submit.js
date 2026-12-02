@@ -5,6 +5,7 @@
 // ticket này vào Google Sheet (để bot token không phải đưa lên Vercel).
 
 const { supabase } = require('./_supabase');
+const { checkCutoff } = require('./_cutoff');
 
 const REQUIRED_FIELDS = ['warehouse', 'lo_trinh', 'msnv', 'sdt', 'so_kien', 'the_tich', 'ngay', 'gio', 'photo_url'];
 
@@ -64,6 +65,13 @@ module.exports = async (req, res) => {
       // input, region "Chưa phân loại" (giống hệt hành vi processForm cũ).
       region = 'Chưa phân loại';
     }
+  }
+
+  // Luật cutoff 21h30 (bưu cục HCM): chặn lần cuối ở server, kể cả khi form bị bỏ qua.
+  const cutoffErr = checkCutoff({ region, gio: body.gio, lo_trinh: body.lo_trinh });
+  if (cutoffErr) {
+    res.status(400).json({ error: cutoffErr });
+    return;
   }
 
   const insertPayload = {

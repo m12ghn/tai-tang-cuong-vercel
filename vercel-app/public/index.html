@@ -91,7 +91,7 @@
 
     <div class="form-group">
       <label>* Lộ trình </label>
-      <select name="lo_trinh" required>
+      <select name="lo_trinh" id="loTrinhSelect" required>
         <option value="" disabled selected>-- Chọn lộ trình --</option>
         <option value="Lấy hàng về HCM01">Lấy hàng về HCM01</option>
         <option value="Lấy hàng về HCM20">Lấy hàng về HCM20</option>
@@ -100,6 +100,9 @@
         <option value="Lấy hàng về MBH Tân Tạo">Lấy hàng về MBH Tân Tạo</option>
         <option value="Lấy hàng về MBH Tân Thuận">Lấy hàng về MBH Tân Thuận</option>
       </select>
+      <small id="cutoffNote" style="display:none; color:#c0392b; font-weight:normal;">
+        Từ 21h30 đến 5h sáng, kho Sóng Thần / Tân Tạo / Tân Thuận không nhận hàng: bưu cục tại Hồ Chí Minh chỉ chọn được về HCM01, HCM20 hoặc 2 Kho. Cần khác, vui lòng liên hệ GSVT.
+      </small>
     </div>
 
     <div class="form-group">
@@ -287,6 +290,78 @@
     }, 300);
   });
 
+  // ================= CUTOFF 21H30 (khớp api/_cutoff.js) =================
+  const CUTOFF_MINUTES = 21 * 60 + 30;
+  const LO_TRINH_SAU_CUTOFF = ['Lấy hàng về HCM01', 'Lấy hàng về HCM20', 'Lấy hàng về 2 Kho'];
+  const loTrinhSelect = document.getElementById('loTrinhSelect');
+  const cutoffNote = document.getElementById('cutoffNote');
+  let warehouseRegion = null;   // tỉnh của bưu cục đã chọn (tra từ server)
+  let regionReqSeq = 0;
+
+  function stripTones(s) {
+    return (s || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  }
+  function isHcmRegion(region) {
+    const r = stripTones(region);
+    return r.includes('ho chi minh') || /\bhcm\b/.test(r) || r.includes('sai gon');
+  }
+  // Giờ VN, không phụ thuộc múi giờ của điện thoại
+  function nowMinutesVN() {
+    const vn = new Date(Date.now() + 7 * 3600 * 1000);
+    return vn.getUTCHours() * 60 + vn.getUTCMinutes();
+  }
+  function desiredMinutes() {
+    const h = parseInt(document.getElementById('hSelect').value, 10);
+    const m = parseInt(document.getElementById('mSelect').value, 10);
+    return (isNaN(h) || isNaN(m)) ? null : h * 60 + m;
+  }
+  function currentRegion() {
+    const v = warehouseInput.value.trim();
+    if (v === 'Khác') return tinhKhacSelect.value || null;
+    return v.includes(' - ') ? warehouseRegion : null;
+  }
+  // Khung bị chặn: 21:30 -> 05:00 sáng hôm sau
+  const REOPEN_MINUTES = 5 * 60;
+  function inCutoffWindow(min) {
+    return min !== null && (min >= CUTOFF_MINUTES || min < REOPEN_MINUTES);
+  }
+  function isCutoffRestricted() {
+    if (!isHcmRegion(currentRegion())) return false;
+    return inCutoffWindow(nowMinutesVN()) || inCutoffWindow(desiredMinutes());
+  }
+  function applyLoTrinhRule() {
+    const restricted = isCutoffRestricted();
+    Array.from(loTrinhSelect.options).forEach(opt => {
+      if (!opt.value) return;
+      const blocked = restricted && !LO_TRINH_SAU_CUTOFF.includes(opt.value);
+      opt.disabled = blocked;
+      opt.hidden = blocked;
+    });
+    if (restricted && loTrinhSelect.value && !LO_TRINH_SAU_CUTOFF.includes(loTrinhSelect.value)) {
+      loTrinhSelect.value = '';
+    }
+    cutoffNote.style.display = restricted ? 'block' : 'none';
+  }
+  function refreshWarehouseRegion() {
+    const v = warehouseInput.value.trim();
+    warehouseRegion = null;
+    applyLoTrinhRule();
+    if (!v.includes(' - ')) return;
+    const id = v.split('-')[0].trim();
+    const seq = ++regionReqSeq;
+    fetch('/api/search-warehouse?id=' + encodeURIComponent(id))
+      .then(r => r.json())
+      .then(d => { if (seq === regionReqSeq) { warehouseRegion = d.region || null; applyLoTrinhRule(); } })
+      .catch(() => {});
+  }
+  warehouseInput.addEventListener('input', refreshWarehouseRegion);
+  warehouseInput.addEventListener('change', refreshWarehouseRegion);
+  tinhKhacSelect.addEventListener('change', applyLoTrinhRule);
+  document.getElementById('hSelect').addEventListener('change', applyLoTrinhRule);
+  document.getElementById('mSelect').addEventListener('change', applyLoTrinhRule);
+  setInterval(applyLoTrinhRule, 30000);   // form mở sẵn qua 21h30
+
   // ================= ẢNH HÀNG TỒN KHO =================
   const photoInput = document.getElementById('photoInput');
   const photoBtn = document.getElementById('photoBtn');
@@ -380,6 +455,14 @@
         }
     }
 
+    // --- 2b. CUTOFF 21H30 ---
+    applyLoTrinhRule();
+    if (isCutoffRestricted() && !LO_TRINH_SAU_CUTOFF.includes(loTrinhSelect.value)) {
+        alert("Kho từ chối nhận hàng sau cutoff 21h30. Chỉ được chọn lộ trình về HCM01, HCM20 hoặc 2 Kho. Vui lòng liên hệ GSVT.");
+        loTrinhSelect.focus();
+        return;
+    }
+
     // --- 3. VERIFY SỐ ĐIỆN THOẠI ---
     const sdtVal = form.sdt.value.trim();
     if (sdtVal.length < 9) {
@@ -442,6 +525,8 @@
       form.reset();
       initDateTime();
       khacGroup.style.display = "none";
+      warehouseRegion = null;
+      applyLoTrinhRule();
       photoDataUrl = null;
       photoPreviewWrap.style.display = 'none';
       photoBtn.style.display = 'inline-flex';
