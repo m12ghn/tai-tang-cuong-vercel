@@ -7,7 +7,7 @@
 const { supabase } = require('./_supabase');
 const { checkCutoff } = require('./_cutoff');
 
-const REQUIRED_FIELDS = ['warehouse', 'lo_trinh', 'msnv', 'sdt', 'so_kien', 'the_tich', 'ngay', 'gio', 'photo_url'];
+const REQUIRED_FIELDS = ['warehouse', 'lo_trinh', 'msnv', 'sdt', 'so_kien', 'the_tich', 'ngay', 'gio', 'photo_url', 'loai_xe'];
 
 const ALLOWED_LOAI_XE = ['E-Van', 'Van Gaz', '1T9', '5T', '8T'];
 
@@ -24,6 +24,11 @@ module.exports = async (req, res) => {
       res.status(400).json({ error: `Thiếu trường bắt buộc: ${field}` });
       return;
     }
+  }
+
+  if (!ALLOWED_LOAI_XE.includes(body.loai_xe)) {
+    res.status(400).json({ error: 'Loại xe mong muốn không hợp lệ' });
+    return;
   }
 
   const rawWarehouse = body.warehouse.toString().trim();
@@ -88,7 +93,7 @@ module.exports = async (req, res) => {
     ngay_mong_muon: body.ngay,
     gio_mong_muon: body.gio,
     ghi_chu: body.ghi_chu || null,
-    loai_xe: ALLOWED_LOAI_XE.includes(body.loai_xe) ? body.loai_xe : null,
+    loai_xe: body.loai_xe,
     photo_url: body.photo_url,
   };
 
